@@ -1092,6 +1092,24 @@ def hours():
     return jsonify({"range": {"from": frm, "to": to}, "people": out})
 
 
+@app.route("/labordays")
+def labordays():
+    """One row per fulfillment day, for people who both run the floor and work it. A day that
+    isn't listed is overhead. The time clock owns the answer
+    (view time_labor_day, corrected by hand on its admin page); this only hosts it."""
+    frm, to = _range()
+    with connect() as c, c.cursor(row_factory=tuple_row) as cur:
+        cur.execute("""SELECT person, work_date, kind, decided_by, scans, hours, no_clock_out, clocked_in
+                       FROM time_labor_day WHERE kind = 'fulfillment' AND work_date BETWEEN %s AND %s ORDER BY person, work_date""", (frm, to))
+        rows = cur.fetchall()
+    days, totals = [], {}
+    for person, d, kind, by, scans, hours, no_out, clocked in rows:
+        days.append({"person": person, "date": d.isoformat(), "kind": kind, "decided_by": by, "scans": scans,
+                     "hours": None if hours is None else float(hours), "no_clock_out": no_out, "clocked_in": clocked})
+        totals[person] = totals.get(person, 0) + 1
+    return jsonify({"range": {"from": frm, "to": to}, "days": days, "fulfillment_days": totals})
+
+
 @app.route("/")
 def dashboard():
     return Response(DASHBOARD_HTML, mimetype="text/html")
