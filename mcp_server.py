@@ -400,8 +400,8 @@ def resolve_data_flag(flag_id: int, resolution: str = "") -> str:
 
 @mcp.tool()
 def labor_days(date_from: str, date_to: str) -> str:
-    """Management day or fulfillment day, one row per day worked, for people who do both jobs
-    (Breton). Use it to put their pay in fulfillment labor or overhead. 10+ pick, pack, engrave or
+    """Fulfillment days, one row each, for people who both run the floor and work it (Breton).
+    Their pay on these days is fulfillment labor; any day not listed is overhead. 10+ pick, pack, engrave or
     replenish scans makes a fulfillment day; a mark set by hand in the time clock wins. hours is
     null when nobody clocked out, or the day wasn't clocked: unknown, never zero. Don't recompute
     this from scans.
@@ -414,14 +414,13 @@ def labor_days(date_from: str, date_to: str) -> str:
         with _connect() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT person, work_date::text AS date, kind, decided_by, scans, hours::float AS hours, "
-                            "no_clock_out, clocked_in FROM time_labor_day WHERE work_date BETWEEN %s AND %s "
+                            "no_clock_out, clocked_in FROM time_labor_day WHERE kind = 'fulfillment' AND work_date BETWEEN %s AND %s "
                             "ORDER BY person, work_date", (date_from, date_to))
                 rows = [dict(r) for r in cur.fetchall()]
         totals = {}
         for r in rows:
-            t = totals.setdefault(r["person"], {"fulfillment_days": 0, "management_days": 0})
-            t[r["kind"] + "_days"] += 1
-        return json.dumps({"totals": totals, "days": rows})
+            totals[r["person"]] = totals.get(r["person"], 0) + 1
+        return json.dumps({"fulfillment_days": totals, "days": rows})
     except Exception as e:  # noqa: BLE001
         return json.dumps({"error": type(e).__name__, "detail": str(e)})
 
