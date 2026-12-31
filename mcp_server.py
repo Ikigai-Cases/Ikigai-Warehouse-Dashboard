@@ -398,6 +398,34 @@ def resolve_data_flag(flag_id: int, resolution: str = "") -> str:
         return json.dumps({"error": type(e).__name__, "detail": str(e)})
 
 
+@mcp.tool()
+def labor_days(date_from: str, date_to: str) -> str:
+    """Management day or fulfillment day, one row per day worked, for people who do both jobs
+    (Breton). Use it to put their pay in fulfillment labor or overhead. 10+ pick, pack, engrave or
+    replenish scans makes a fulfillment day; a mark set by hand in the time clock wins. hours is
+    null when nobody clocked out, or the day wasn't clocked: unknown, never zero. Don't recompute
+    this from scans.
+
+    Args:
+        date_from: First day, YYYY-MM-DD (Eastern).
+        date_to: Last day, YYYY-MM-DD.
+    """
+    try:
+        with _connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT person, work_date::text AS date, kind, decided_by, scans, hours::float AS hours, "
+                            "no_clock_out, clocked_in FROM time_labor_day WHERE work_date BETWEEN %s AND %s "
+                            "ORDER BY person, work_date", (date_from, date_to))
+                rows = [dict(r) for r in cur.fetchall()]
+        totals = {}
+        for r in rows:
+            t = totals.setdefault(r["person"], {"fulfillment_days": 0, "management_days": 0})
+            t[r["kind"] + "_days"] += 1
+        return json.dumps({"totals": totals, "days": rows})
+    except Exception as e:  # noqa: BLE001
+        return json.dumps({"error": type(e).__name__, "detail": str(e)})
+
+
 # --------------------------------------------------------------------------- #
 # HTTP app: auth middleware + health route
 # --------------------------------------------------------------------------- #

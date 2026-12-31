@@ -56,6 +56,12 @@ Open flags overlapping the selected date range show as a banner above every rang
 - MCP tools (`mcp_server.py`): `data_flags`, `flag_day`, `resolve_data_flag` — so a day can be
   flagged straight from a chat session.
 
+### Management or fulfillment days
+
+`GET /labordays?from=&to=` and the MCP tool `labor_days` host one row per day worked for people who both
+run the floor and work it, so other apps can put their pay in fulfillment labor or overhead. The answer
+belongs to the time clock (view `time_labor_day` in the shared database); this app never recomputes it.
+
 ## Tote Complete webhook
 
 Receives ShipHero's **Tote Complete** webhook and writes `tote_barcode → orders → engraving SKUs`
