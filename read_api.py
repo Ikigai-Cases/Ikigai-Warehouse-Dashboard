@@ -894,6 +894,19 @@ def outstanding():
         cur.execute("SELECT COALESCE(fulfillment_status,'unknown'), count(*), COALESCE(sum(total_price),0) "
                     "FROM open_order GROUP BY 1 ORDER BY 2 DESC")
         status = [dict(status=r[0], count=int(r[1]), value=float(r[2] or 0)) for r in cur.fetchall()]
+        # What the warehouse can work on now: a held order waits on the customer or CS, and a 'fulfilled' one has shipped.
+        # Late = its ship-by day (Eastern) is over. Read by the executive dashboard (ikigai-forecast).
+        cur.execute("""SELECT count(*),
+              count(*) FILTER (WHERE (required_ship_date AT TIME ZONE 'UTC')::date < (now() AT TIME ZONE 'America/New_York')::date),
+              count(*) FILTER (WHERE order_date < now() - interval '2 days'), min(order_date)
+            FROM open_order WHERE NOT COALESCE(on_hold, false) AND fulfillment_status IS DISTINCT FROM 'fulfilled'""")
+        r = cur.fetchone()
+        to_ship = dict(orders=int(r[0]), late=int(r[1]), over_2_days=int(r[2]), oldest_on=(r[3].isoformat() if r[3] else None))
+        shipped = None
+        if request.args.get("shipped"):     # a slow read (every pack scan), so only for the reader that asks
+            cur.execute("""SELECT et_day, count(DISTINCT order_number) FROM orders_shipped
+                WHERE et_day >= (now() AT TIME ZONE 'America/New_York')::date - 13 GROUP BY 1 ORDER BY 1""")
+            shipped = [dict(day=r[0].isoformat(), orders=int(r[1])) for r in cur.fetchall()]
     aging = [dict(label=AGE_LABELS[i], count=bk.get(i,(0,0,0))[0], value=bk.get(i,(0,0,0))[1],
                   items=bk.get(i,(0,0,0))[2], aged=(i>=3)) for i in range(6)]
     aged_n = sum(a["count"] for a in aging if a["aged"]); aged_v = sum(a["value"] for a in aging if a["aged"])
@@ -902,7 +915,7 @@ def outstanding():
                    median_age=round(float(med_age or 0),1), oldest_age=round(float(max_age or 0),1),
                    on_hold=int(nhold or 0), on_hold_value=float(valhold or 0), on_hold_orders=holds,
                    aged=aged_n, aged_value=aged_v,
-                   snapshot_at=(snap.isoformat() if snap else None), aging=aging, oldest=oldest, status=status)
+                   snapshot_at=(snap.isoformat() if snap else None), to_ship=to_ship, shipped=shipped, aging=aging, oldest=oldest, status=status)
 
 @app.route("/dataqc")
 def dataqc():
