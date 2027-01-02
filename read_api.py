@@ -14,11 +14,62 @@ CORRECTED 2026-07-15 (frontend presentation):
   - /warehouse now returns engraved ITEMS (sum quantity) per person, not just a tote count.
 """
 import os, json, datetime as dt
-from flask import Flask, request, jsonify, Response
+from urllib.parse import urlencode
+from flask import Flask, request, jsonify, Response, redirect
 from psycopg.rows import tuple_row
+import signin_look as look
+import work_sign_in
 from db import connect
 
 app = Flask(__name__)
+
+# ── Who may open this (2 Jan 2027: until then anyone with the address could read staff names, hours and order values).
+# Everything needs an Ikigai Google account, a new route included. What stays open is listed here and carries no names.
+SIGN_IN = work_sign_in.WorkSignIn("warehouse", os.environ.get("DATABASE_URL", ""))
+OPEN_PATHS = {"/health", "/auth/start", "/auth/back", "/auth/sign-out"}
+
+
+def _sign_in_page(problem="", status=200, back="/"):
+    card = look.bad(problem) + look.google("/auth/start?" + urlencode({"next": back}))
+    return Response(look.page("Warehouse", "Picking, packing and engraving", card, icon="/static/icons/apple-touch-icon.png?v=1",
+        head='<link rel="icon" type="image/png" sizes="48x48" href="/static/icons/favicon-48.png?v=1">'
+             '<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png?v=1">'
+             '<meta name="apple-mobile-web-app-title" content="Warehouse">'), status, {"Cache-Control": "no-store"}, mimetype="text/html")
+
+
+@app.before_request
+def gate():
+    if request.path in OPEN_PATHS or request.path.startswith("/static/") or SIGN_IN.who(request.headers.get("Cookie", "")):
+        return None
+    if request.path == "/outstanding" and request.args.get("shipped"):
+        return None                          # the executive dashboard's hourly read: counts only (see outstanding())
+    if request.method == "GET" and request.path == "/":
+        return _sign_in_page()
+    return jsonify(error="Sign in first."), 401
+
+
+@app.get("/auth/start")
+def auth_start():
+    to, cookie = SIGN_IN.start(request.args.get("next"))
+    r = redirect(to); r.headers.add("Set-Cookie", cookie); r.headers["Cache-Control"] = "no-store"
+    return r
+
+
+@app.get("/auth/back")
+def auth_back():
+    email, back, problem = SIGN_IN.finish(request.args, request.headers.get("Cookie", ""))
+    if not email:
+        return _sign_in_page(problem, 400)
+    r = redirect(back); r.headers["Cache-Control"] = "no-store"
+    for c in SIGN_IN.session(email):
+        r.headers.add("Set-Cookie", c)
+    return r
+
+
+@app.get("/auth/sign-out")
+def auth_sign_out():
+    r = _sign_in_page(); r.headers.add("Set-Cookie", SIGN_IN.sign_out())
+    return r
 
 import time
 class _Roster(dict):
@@ -186,11 +237,6 @@ def _unmatched(cur):
         [list(EXCLUDED | NON_EMPLOYEES), UNMATCHED_WINDOW_DAYS])
     return [dict(person=r[0], sources=r[1], events=int(r[2]), last=r[3],
                  hint=_decode_hint(r[0])) for r in cur.fetchall()]
-
-@app.after_request
-def cors(resp):
-    resp.headers["Access-Control-Allow-Origin"] = "*"
-    return resp
 
 def _range():
     return request.args.get("from"), request.args.get("to")
@@ -907,6 +953,9 @@ def outstanding():
             cur.execute("""SELECT et_day, count(DISTINCT order_number) FROM orders_shipped
                 WHERE et_day >= (now() AT TIME ZONE 'America/New_York')::date - 13 GROUP BY 1 ORDER BY 1""")
             shipped = [dict(day=r[0].isoformat(), orders=int(r[1])) for r in cur.fetchall()]
+    if not SIGN_IN.who(request.headers.get("Cookie", "")):      # not a person: counts only, no order numbers, no money
+        return jsonify(ready=True, on_hold=int(nhold or 0), snapshot_at=(snap.isoformat() if snap else None),
+                       to_ship=to_ship, shipped=shipped)
     aging = [dict(label=AGE_LABELS[i], count=bk.get(i,(0,0,0))[0], value=bk.get(i,(0,0,0))[1],
                   items=bk.get(i,(0,0,0))[2], aged=(i>=3)) for i in range(6)]
     aged_n = sum(a["count"] for a in aging if a["aged"]); aged_v = sum(a["value"] for a in aging if a["aged"])
