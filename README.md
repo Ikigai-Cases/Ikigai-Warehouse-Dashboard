@@ -24,6 +24,11 @@ populate the database:
 
 ## Dashboard
 
+**Sign-in (2 Jan 2027):** any Ikigai Google account, through the Marketing App (`work_sign_in.py`; nothing to set up).
+Every page, read and write needs it, a new route included. The one exception is `/outstanding?shipped=1`, read hourly by
+the executive dashboard: signed out it answers with counts only, no order numbers and no money. Test:
+`python -m tests.test_sign_in`.
+
 `read_api.py` renders a single-page dashboard (light "office" theme + a dark TV/kiosk mode) with
 tabs: **Dashboard** (per-person contribution table + team chart), **Outstanding**, **Floor Time**,
 **Planner**, **Trends**, **Speed & Rankings**, **Engraving**, **Analytics**, and **Data Issues**.
